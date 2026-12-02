@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.5.0-RC2"
+kotlin = "2.5.0"
 composeMultiplatform = "1.13.0"
 
 composeMaterial3 = "1.9.0"
