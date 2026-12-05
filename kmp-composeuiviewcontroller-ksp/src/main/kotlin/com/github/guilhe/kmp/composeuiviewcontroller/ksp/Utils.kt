@@ -318,6 +318,13 @@ internal fun extractImportsFromExternalPackages(
 	return seen.toList()
 }
 
+/** Collects the package of [type] and, recursively, of all its type arguments (generics, collections, function types). */
+private fun collectTypePackages(type: KSType, result: MutableSet<String>) {
+	if (type.isError) return
+	(type.declaration as? KSClassDeclaration)?.packageName?.asString()?.let { result.add(it) }
+	type.arguments.forEach { arg -> arg.type?.resolve()?.let { collectTypePackages(it, result) } }
+}
+
 /**
  * Iterates all elements package names and returns the distinct and respective frameworkBaseName
  *
@@ -343,10 +350,10 @@ internal fun extractFrameworkBaseNames(
 	}
 
 	val parameterPackages = allParameters
-		.mapNotNull {
+		.flatMap {
 			val resolvedType = it.type.resolve()
 			if (resolvedType.isError) throw ValueParameterResolutionError(it)
-			(resolvedType.declaration as? KSClassDeclaration)?.packageName?.asString()
+			buildSet { collectTypePackages(resolvedType, this) }
 		}
 		.filterNot { it.startsWith("kotlin") }
 		.distinct()

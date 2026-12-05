@@ -507,6 +507,28 @@ class ProcessorTest {
 		assertContains(swift, "onClick: @escaping (ExportedKotlinPackages.com.mycomposable.data.Data) -> Void")
 	}
 
+	@Test
+	fun `Framework of a type used only inside a lambda or collection is imported`() {
+		tempArgs.writeText(ModuleConfigs.twoModules(moduleASwiftExport = true, moduleBSwiftExport = true))
+		val screenCode = listOf(
+			"package com.mycomposable.test",
+			Templates.COMMON_IMPORTS,
+			"import com.mycomposable.data.Data",
+			"@ComposeUIViewController",
+			"@Composable",
+			"internal fun Screen(onSelect: (Data) -> Unit, items: List<Data>) { }"
+		).joinToString("\n")
+		val compilation = prepareCompilation(
+			kotlin("Screen.kt", screenCode),
+			kotlin("Data.kt", CodeTemplates.dataFile()),
+			*klibSourceFiles().toTypedArray()
+		)
+		assertEquals(KotlinCompilation.ExitCode.OK, compilation.compile().exitCode)
+
+		val swift = findGeneratedSwiftFile(compilation, "ScreenUIViewControllerRepresentable.swift").first().readText()
+		assertContains(swift, "import ${Templates.FRAMEWORK_2}")
+	}
+
 	// endregion
 
 	// region ObjC export type mapping
