@@ -15,7 +15,7 @@ buildscript {
 
 allprojects {
 	group = "com.github.guilhe.kmp"
-	version = "2.5.0-1.13.0"
+	version = "2.5.0-1.13.0-1"
 }
 
 dependencies {

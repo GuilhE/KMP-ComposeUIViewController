@@ -95,11 +95,11 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 				try {
 					validateExtensionParameters(extension)
 					val packageNames = packageResolver.resolvePackages()
-					val (frameworkNames, swiftExport, flattenPackage, rootPackage) = retrieveFrameworkBaseNamesFromIosTargets(packageNames)
+					val (frameworkNames, swiftExport, flattenConfigured, rootPackage) = retrieveFrameworkBaseNamesFromIosTargets(packageNames)
 
 					writeModuleMetadataToDisk(
 						swiftExportEnabled = swiftExport,
-						flattenPackageConfigured = flattenPackage,
+						flattenPackageConfigured = flattenConfigured,
 						rootPackage = rootPackage,
 						args = buildFrameworkPackages(packageNames, frameworkNames)
 					)
@@ -227,7 +227,7 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 		}
 		if (frameworkNames.isNotEmpty()) {
 			logger.info("\t> $INFO_MODULE_NAME_BY_FRAMEWORK $frameworkNames")
-			return FrameworkConfig(frameworkNames, false, false, null)
+			return FrameworkConfig(frameworkNames = frameworkNames, swiftExport = false, flattenConfigured = false, rootPackage = null)
 		}
 
 		// Priority 2: SwiftExport for current Project (legacy `swiftExport { }` DSL, or its `export { swift { } }` replacement)
@@ -243,7 +243,12 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 		}
 		if (!moduleName.isNullOrBlank()) {
 			logger.info("\t> $INFO_MODULE_NAME_BY_SWIFT_EXPORT [$moduleName]")
-			return FrameworkConfig(setOf(moduleName), true, flattenConfigured, flattenPackage)
+			return FrameworkConfig(
+				frameworkNames = setOf(moduleName),
+				swiftExport = true,
+				flattenConfigured = flattenConfigured,
+				rootPackage = flattenPackage
+			)
 		}
 
 		// Priority 3: SwiftExport in all Projects
@@ -258,7 +263,12 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 				} else {
 					logger.warn("\t> Warning: flattenPackage '$flattenPackage' does NOT match sourceSet. Typealias will be generated")
 				}
-				return FrameworkConfig(setOf(moduleName), true, flattenConfigured, flattenPackage)
+				return FrameworkConfig(
+					frameworkNames = setOf(moduleName),
+					swiftExport = true,
+					flattenConfigured = flattenConfigured,
+					rootPackage = flattenPackage
+				)
 			}
 		}
 
@@ -266,15 +276,15 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 	}
 
 	private data class FrameworkConfig(
-		val names: Set<String>,
+		val frameworkNames: Set<String>,
 		val swiftExport: Boolean,
 		val flattenConfigured: Boolean,
 		val rootPackage: String?
 	)
 
 	private fun Project.buildFrameworkPackages(packageNames: Set<String>, frameworkNames: Set<String>): Map<String, Set<String>> {
-		packageNames.ifEmpty { return emptyMap() }
-		frameworkNames.ifEmpty { return emptyMap() }
+		if (packageNames.isEmpty()) return emptyMap()
+		if (frameworkNames.isEmpty()) return emptyMap()
 		val frameworkBaseName = frameworkNames.first() // let's assume for now all targets will have the same frameworkBaseName
 		val map = mutableMapOf<String, Set<String>>()
 		extensions.getByType(KotlinMultiplatformExtension::class.java).run {
@@ -287,7 +297,12 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 		return map
 	}
 
-	private fun Project.writeModuleMetadataToDisk(swiftExportEnabled: Boolean, flattenPackageConfigured: Boolean, rootPackage: String?, args: Map<String, Set<String>>) {
+	private fun Project.writeModuleMetadataToDisk(
+		swiftExportEnabled: Boolean,
+		flattenPackageConfigured: Boolean,
+		rootPackage: String?,
+		args: Map<String, Set<String>>
+	) {
 		val file = rootProject.layout.buildDirectory.file("$TEMP_FILES_FOLDER/$FILE_NAME_ARGS").get().asFile
 		file.parentFile?.mkdirs()
 
@@ -437,8 +452,7 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
  */
 private fun hasComposableAnnotationsInSource(projectDir: File): Boolean {
 	val sourceRoot = File(projectDir, "src")
-	if (!sourceRoot.exists()) return false
-	return sourceRoot.walkTopDown()
+	return sourceRoot.exists() && sourceRoot.walkTopDown()
 		.filter { it.isFile && it.extension == "kt" }
 		.any { file ->
 			file.readText().lineSequence().any { line ->

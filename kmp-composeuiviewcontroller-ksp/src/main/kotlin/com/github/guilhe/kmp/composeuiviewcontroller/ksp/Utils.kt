@@ -244,7 +244,7 @@ private fun convertToSwiftFromSwiftExport(baseType: String): String = when (base
 	}
 
 internal fun indentParameters(code: String, parameters: String): String {
-	parameters.ifEmpty {
+	if (parameters.isEmpty()) {
 		return removeAdjacentEmptyLines(code.lines()).joinToString("\n").trimIndent()
 	}
 	val linesBeforeLetParameters = code.substringBefore(parameters).lines()
