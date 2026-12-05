@@ -80,18 +80,24 @@ The plugin warns you automatically (during any Gradle sync or build) if this has
   
 To enable Swift export support, just follow the official [documentation](https://kotlinlang.org/docs/native-swift-export.html).
 
-When using dependencies from other modules:
+Dependencies from other modules are exported automatically when declared as `api(...)` in `commonMain` (see the [official setup](https://kotlinlang.org/docs/native-swift-export-setup.html)), so no `configure(...)` is needed just to include them:
+```kotlin
+commonMain.dependencies {
+    api(projects.dataModels)
+}
+```
+Use `configure(...)` only to override a dependency's `moduleName`/`rootPackage` from the consumer:
 ```kotlin
 export {
     swift {
-        moduleName = "Shared"			
-        xcodeIntegration {
-            configure(projects.otherModules) { ... }
+        moduleName = "Shared"
+        xcodeIntegration { // or swiftPackageIntegration
+            configure(projects.otherModules) { moduleName = "Other"; rootPackage = "com.other" }
         }
     }
 }
 ```
-Don't forget to apply the plugin in [each module](https://github.com/GuilhE/KMP-ComposeUIViewController/blob/00b24949caea0bba1fab7cf2807f0005dd570544/sample-swift-export/shared-models/build.gradle.kts#L5) whose types are used as `@ComposeUIViewController` parameters, and to declare its own `export { swift { moduleName = "..."; rootPackage = "..." } }`, otherwise its types are left unqualified.
+Apply the plugin in each module whose types are used as `@ComposeUIViewController` parameters. That module must also declare its own `export { swift { moduleName = "..."; rootPackage = "..." } }`: the plugin needs the `moduleName` to configure the module (without it the build fails with `No framework configuration found`) and the `rootPackage` to qualify its types. A `configure(...)` in the consumer is not a reliable substitute, since the plugin can only find it if the consumer project is already evaluated when the module is configured.
 
 > [!IMPORTANT]
 > When switching between modes - `embedAndSignAppleFrameworkForXcode` to `embedSwiftExportForXcode` or vice versa - it's recommended to follow this 
