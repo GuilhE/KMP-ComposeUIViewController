@@ -27,7 +27,7 @@ dependencies {
 	testImplementation(libs.test.kotlin)
 }
 
-version = "2.5.0-1.13.0"
+version = "2.5.0-1.13.0-1"
 group = "io.github.guilhe.kmp"
 
 gradlePlugin {

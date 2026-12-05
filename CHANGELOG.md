@@ -1,5 +1,8 @@
 # Changelog
 
+## ["2.5.0-1.13.0-1"]
+- Fixes Swift Export `cannot find type ... in scope` in the generated `*UIViewControllerRepresentable.swift` when a parameter type lives in a sub-package of the module's `rootPackage`: such types (including generic/collection/function type arguments) are now emitted as `ExportedKotlinPackages.<package>.<Type>` with `import ExportedKotlinPackages`.
+
 ## ["2.5.0-1.13.0"]
 - Kotlin 2.5.0
 - CMP 1.13.0

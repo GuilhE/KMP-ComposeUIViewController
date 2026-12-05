@@ -1,13 +1,17 @@
 # Changelog
 
+## ["2.5.0-1.13.0-1"]
+- Compatible with 2.5.0-1.13.0-1
+- `modules.json` now also stores the module's Swift Export `rootPackage`, used by the KSP processor to qualify sub-package types.
+
 ## ["2.5.0-1.13.0"]
-- Compatible with "2.5.0-1.13.0"
+- Compatible with 2.5.0-1.13.0
 
 ## ["2.5.0-RC2-1.13.0-rc01"]
-- Compatible with "2.5.0-RC2-1.13.0-rc01"
+- Compatible with 2.5.0-RC2-1.13.0-rc01
 
 ## ["2.5.0-RC-1.12.2"]
-- Compatible with "2.5.0-RC-1.12.2"
+- Compatible with 2.5.0-RC-1.12.2
 
 ## [2.5.0-Beta2-1.12.2-3]
 - Compatible with 2.5.0-Beta2-1.12.2-3

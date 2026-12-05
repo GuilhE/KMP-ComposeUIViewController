@@ -95,11 +95,12 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 				try {
 					validateExtensionParameters(extension)
 					val packageNames = packageResolver.resolvePackages()
-					val (frameworkNames, swiftExport, flattenPackage) = retrieveFrameworkBaseNamesFromIosTargets(packageNames)
+					val (frameworkNames, swiftExport, flattenPackage, rootPackage) = retrieveFrameworkBaseNamesFromIosTargets(packageNames)
 
 					writeModuleMetadataToDisk(
 						swiftExportEnabled = swiftExport,
 						flattenPackageConfigured = flattenPackage,
+						rootPackage = rootPackage,
 						args = buildFrameworkPackages(packageNames, frameworkNames)
 					)
 					configureKspTasksForCacheInvalidation()
@@ -212,7 +213,7 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 		}
 	}
 
-	private fun Project.retrieveFrameworkBaseNamesFromIosTargets(packageNames: Set<String>): Triple<Set<String>, Boolean, Boolean> {
+	private fun Project.retrieveFrameworkBaseNamesFromIosTargets(packageNames: Set<String>): FrameworkConfig {
 		val kmp = extensions.getByType(KotlinMultiplatformExtension::class.java)
 
 		// Priority 1: Framework baseName (Objective-C/Swift interoperability)
@@ -226,7 +227,7 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 		}
 		if (frameworkNames.isNotEmpty()) {
 			logger.info("\t> $INFO_MODULE_NAME_BY_FRAMEWORK $frameworkNames")
-			return Triple(frameworkNames, false, false)
+			return FrameworkConfig(frameworkNames, false, false, null)
 		}
 
 		// Priority 2: SwiftExport for current Project (legacy `swiftExport { }` DSL, or its `export { swift { } }` replacement)
@@ -242,7 +243,7 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 		}
 		if (!moduleName.isNullOrBlank()) {
 			logger.info("\t> $INFO_MODULE_NAME_BY_SWIFT_EXPORT [$moduleName]")
-			return Triple(setOf(moduleName), true, flattenConfigured)
+			return FrameworkConfig(setOf(moduleName), true, flattenConfigured, flattenPackage)
 		}
 
 		// Priority 3: SwiftExport in all Projects
@@ -257,12 +258,19 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 				} else {
 					logger.warn("\t> Warning: flattenPackage '$flattenPackage' does NOT match sourceSet. Typealias will be generated")
 				}
-				return Triple(setOf(moduleName), true, flattenConfigured)
+				return FrameworkConfig(setOf(moduleName), true, flattenConfigured, flattenPackage)
 			}
 		}
 
 		throw PluginConfigurationException(ERROR_MISSING_FRAMEWORK_CONFIG_FULL)
 	}
+
+	private data class FrameworkConfig(
+		val names: Set<String>,
+		val swiftExport: Boolean,
+		val flattenConfigured: Boolean,
+		val rootPackage: String?
+	)
 
 	private fun Project.buildFrameworkPackages(packageNames: Set<String>, frameworkNames: Set<String>): Map<String, Set<String>> {
 		packageNames.ifEmpty { return emptyMap() }
@@ -279,7 +287,7 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 		return map
 	}
 
-	private fun Project.writeModuleMetadataToDisk(swiftExportEnabled: Boolean, flattenPackageConfigured: Boolean, args: Map<String, Set<String>>) {
+	private fun Project.writeModuleMetadataToDisk(swiftExportEnabled: Boolean, flattenPackageConfigured: Boolean, rootPackage: String?, args: Map<String, Set<String>>) {
 		val file = rootProject.layout.buildDirectory.file("$TEMP_FILES_FOLDER/$FILE_NAME_ARGS").get().asFile
 		file.parentFile?.mkdirs()
 
@@ -300,7 +308,8 @@ public class KmpComposeUIViewControllerPlugin : Plugin<Project> {
 				packageNames = value,
 				frameworkBaseName = key,
 				swiftExportEnabled = swiftExportEnabled,
-				flattenPackageConfigured = flattenPackageConfigured
+				flattenPackageConfigured = flattenPackageConfigured,
+				rootPackage = rootPackage
 			)
 		}
 

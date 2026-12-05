@@ -482,6 +482,31 @@ class ProcessorTest {
 		assertEquals(expectedTypeAliasSwiftOutput, generatedSwiftFiles.first().readText())
 	}
 
+	@Test
+	fun `Types in sub-packages of rootPackage are qualified with ExportedKotlinPackages`() {
+		tempArgs.writeText(ModuleConfigs.singleModuleWithRootPackage("com.mycomposable", "com.mycomposable.test", "com.mycomposable.data"))
+		val dataCode = CodeTemplates.dataFile()
+		val screenCode = listOf(
+			"package com.mycomposable.test",
+			Templates.COMMON_IMPORTS,
+			"import com.mycomposable.data.Data",
+			"@ComposeUIViewController",
+			"@Composable",
+			"internal fun Screen(items: Set<Data>, onClick: (Data) -> Unit) { }"
+		).joinToString("\n")
+		val compilation = prepareCompilation(
+			kotlin("Screen.kt", screenCode),
+			kotlin("Data.kt", dataCode),
+			*klibSourceFiles().toTypedArray()
+		)
+		assertEquals(KotlinCompilation.ExitCode.OK, compilation.compile().exitCode)
+
+		val swift = findGeneratedSwiftFile(compilation, "ScreenUIViewControllerRepresentable.swift").first().readText()
+		assertContains(swift, "import ExportedKotlinPackages")
+		assertContains(swift, "public let items: Set<ExportedKotlinPackages.com.mycomposable.data.Data>")
+		assertContains(swift, "onClick: @escaping (ExportedKotlinPackages.com.mycomposable.data.Data) -> Void")
+	}
+
 	// endregion
 
 	// region ObjC export type mapping

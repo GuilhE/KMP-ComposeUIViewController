@@ -25,6 +25,8 @@ public class ProcessorProvider : SymbolProcessorProvider {
 		Processor(environment.codeGenerator, environment.logger, environment.options)
 }
 
+private const val EXPORTED_PACKAGES = "ExportedKotlinPackages"
+
 private data class TypeAliasInfo(
 	val name: String,
 	val packageName: String,
@@ -36,6 +38,8 @@ internal class Processor(
 	private val options: Map<String, String> = emptyMap(),
 ) : SymbolProcessor {
 
+	private var qualifier: SwiftTypeQualifier? = null
+
 	override fun process(resolver: Resolver): List<KSAnnotated> {
 		val candidates = resolver.getSymbolsWithAnnotation(COMPOSABLE_ANNOTATION_NAME)
 		if (candidates.none()) {
@@ -46,6 +50,8 @@ internal class Processor(
 		val trimmedCandidates = candidates.distinctBy { it.containingFile?.fileName }
 		val modulesMetadata = getFrameworkMetadataFromDisk()
 		val swiftExportEnabled: Boolean = modulesMetadata.firstOrNull()?.swiftExportEnabled ?: false
+
+		qualifier = if (swiftExportEnabled) swiftTypeQualifier(modulesMetadata) else null
 
 		val accumulatedTypeAliases = mutableSetOf<TypeAliasInfo>()
 		for (node in trimmedCandidates) {
@@ -355,16 +361,16 @@ internal class Processor(
 		externalParameters: Map<String, String>,
 		swiftExportEnabled: Boolean
 	): String {
-		val frameworks = (frameworkBaseNames.map { "import ${it.name()}" } + "import SwiftUI").sorted().joinToString("\n")
+		val frameworks = swiftImports(frameworkBaseNames, makeParameters, null, swiftExportEnabled)
 		val makeParametersParsed = makeParameters.joinToString(", ") { "${it.name()}: ${it.name()}" }
 		val letParameters = makeParameters.joinToString("\n") {
-			val type = it.resolveType(toSwift = true, withSwiftExport = swiftExportEnabled)
+			val type = it.resolveType(toSwift = true, withSwiftExport = swiftExportEnabled, qualifier = qualifier)
 			val finalType = externalParameters[type] ?: type
 			"public let ${it.name()}: $finalType"
 		}
 		val publicInit = if (makeParameters.isNotEmpty()) {
 			val initParams = makeParameters.joinToString(", ") {
-				val type = it.resolveType(toSwift = true, withSwiftExport = swiftExportEnabled)
+				val type = it.resolveType(toSwift = true, withSwiftExport = swiftExportEnabled, qualifier = qualifier)
 				val finalType = externalParameters[type] ?: type
 				"${it.name()}: ${finalType.withEscapingIfNeeded()}"
 			}
@@ -411,19 +417,19 @@ internal class Processor(
 		externalParameters: Map<String, String>,
 		swiftExportEnabled: Boolean
 	): String {
-		val frameworks = (frameworkBaseNames.map { "import ${it.name()}" } + "import SwiftUI").sorted().joinToString("\n")
+		val frameworks = swiftImports(frameworkBaseNames, makeParameters, stateParameter, swiftExportEnabled)
 		val makeParametersParsed = makeParameters.joinToString(", ") { "${it.name()}: ${it.name()}" }
 		val letParameters = makeParameters.joinToString("\n") {
-			val type = it.resolveType(toSwift = true, withSwiftExport = swiftExportEnabled)
+			val type = it.resolveType(toSwift = true, withSwiftExport = swiftExportEnabled, qualifier = qualifier)
 			val finalType = externalParameters[type] ?: type
 			"public let ${it.name()}: $finalType"
 		}
-		val stateType = stateParameter.resolveType(toSwift = true, withSwiftExport = swiftExportEnabled)
+		val stateType = stateParameter.resolveType(toSwift = true, withSwiftExport = swiftExportEnabled, qualifier = qualifier)
 		val finalStateType = externalParameters[stateType] ?: stateType
 		val initParams = buildList {
 			add("$stateParameterName: Binding<$finalStateType>")
 			makeParameters.forEach {
-				val type = it.resolveType(toSwift = true, withSwiftExport = swiftExportEnabled)
+				val type = it.resolveType(toSwift = true, withSwiftExport = swiftExportEnabled, qualifier = qualifier)
 				val finalType = externalParameters[type] ?: type
 				add("${it.name()}: ${finalType.withEscapingIfNeeded()}")
 			}
@@ -460,6 +466,20 @@ internal class Processor(
 			)
 			.write(updatedCode.toByteArray())
 		return updatedCode
+	}
+
+	private fun swiftImports(
+		frameworkBaseNames: List<String>,
+		makeParameters: List<KSValueParameter>,
+		stateParameter: KSValueParameter?,
+		swiftExportEnabled: Boolean
+	): String {
+		val usesQualifiedTypes = (makeParameters + listOfNotNull(stateParameter)).any {
+			it.resolveType(toSwift = true, withSwiftExport = swiftExportEnabled, qualifier = qualifier).contains(EXPORTED_PACKAGES)
+		}
+		val imports = frameworkBaseNames.map { "import ${it.name()}" } + "import SwiftUI" +
+			if (usesQualifiedTypes) listOf("import $EXPORTED_PACKAGES") else emptyList()
+		return imports.distinct().sorted().joinToString("\n")
 	}
 
 	// Closures stored as properties escape the init scope, so init parameters of function type

@@ -473,6 +473,10 @@ object Templates {
 	}
 
 	object ModuleConfigs {
+		fun singleModuleWithRootPackage(rootPackage: String, vararg packages: String) =
+			"""[{"name":"module-test","packageNames":[${packages.joinToString(",") { "\"$it\"" }}],"frameworkBaseName":"$DEFAULT_FRAMEWORK",
+            |"swiftExportEnabled":true,"flattenPackageConfigured":true,"rootPackage":"$rootPackage"}]""".trimMargin()
+
 		fun singleModule(
 			moduleName: String = "module-test",
 			packageName: String = TEST_PACKAGE,

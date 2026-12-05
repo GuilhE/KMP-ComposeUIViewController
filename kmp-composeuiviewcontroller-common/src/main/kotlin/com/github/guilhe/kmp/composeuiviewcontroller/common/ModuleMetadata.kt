@@ -10,7 +10,8 @@ public data class ModuleMetadata(
 	val packageNames: Set<String>,
 	val frameworkBaseName: String,
 	val swiftExportEnabled: Boolean,
-	val flattenPackageConfigured: Boolean
+	val flattenPackageConfigured: Boolean,
+	val rootPackage: String? = null
 )
 
 public const val TEMP_FILES_FOLDER: String = "composeuiviewcontroller"

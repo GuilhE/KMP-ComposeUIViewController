@@ -16,7 +16,11 @@ import com.google.devtools.ksp.symbol.KSValueParameter
  * @return String with type resolved
  * @throws ValueParameterResolutionError when type cannot be resolved
  */
-internal fun KSValueParameter.resolveType(toSwift: Boolean = false, withSwiftExport: Boolean = false): String {
+internal fun KSValueParameter.resolveType(
+	toSwift: Boolean = false,
+	withSwiftExport: Boolean = false,
+	qualifier: SwiftTypeQualifier? = null
+): String {
 	// println(">> KSValueParameter type: ${type}")
 	val resolvedType = type.resolve()
 	return if (resolvedType.isFunctionType) {
@@ -28,7 +32,7 @@ internal fun KSValueParameter.resolveType(toSwift: Boolean = false, withSwiftExp
 					throw ValueParameterResolutionError(this@resolveType)
 				} else {
 					// When inside a function type, primitives need wrappers in ObjC export
-					convertGenericType(argType, toSwift, withSwiftExport, insideFunctionType = true)
+					convertGenericType(argType, toSwift, withSwiftExport, insideFunctionType = true, qualifier = qualifier)
 				}
 			})
 			append(") -> ")
@@ -36,25 +40,39 @@ internal fun KSValueParameter.resolveType(toSwift: Boolean = false, withSwiftExp
 			val returnTypeName = if (returnType == null || returnType.isError) {
 				throw ValueParameterResolutionError(this@resolveType)
 			} else {
-				convertGenericType(returnType, toSwift, withSwiftExport, insideFunctionType = true)
+				convertGenericType(returnType, toSwift, withSwiftExport, insideFunctionType = true, qualifier = qualifier)
 			}
 			append(returnTypeName)
 		}
 	} else {
 		// Direct parameter - primitives use native types in ObjC export
-		convertGenericType(resolvedType, toSwift, withSwiftExport, insideFunctionType = false)
+		convertGenericType(resolvedType, toSwift, withSwiftExport, insideFunctionType = false, qualifier = qualifier)
 	}
 }
 
-private fun convertGenericType(type: KSType, toSwift: Boolean, withSwiftExport: Boolean, insideFunctionType: Boolean = false): String {
+/**
+ * Returns the fully qualified Swift name (e.g. `ExportedKotlinPackages.com.some.Type`) for a Kotlin type that Swift Export
+ * does not flatten, or null when the simple name already resolves.
+ */
+internal typealias SwiftTypeQualifier = (KSType) -> String?
+
+private fun convertGenericType(
+	type: KSType,
+	toSwift: Boolean,
+	withSwiftExport: Boolean,
+	insideFunctionType: Boolean = false,
+	qualifier: SwiftTypeQualifier? = null
+): String {
 	val baseType = type.declaration.simpleName.asString()
 	val isNullable = type.isMarkedNullable
 
 	if (toSwift && type.arguments.isNotEmpty() && baseType in listOf("List", "MutableList", "Set", "MutableSet", "Map", "MutableMap")) {
-		return convertCollectionType(type, baseType, isNullable, withSwiftExport)
+		return convertCollectionType(type, baseType, isNullable, withSwiftExport, qualifier)
 	}
 
-	val convertedBaseType = if (toSwift) convertToSwift(baseType, withSwiftExport, isNullable, insideFunctionType) else baseType
+	val qualifiedName = if (toSwift && withSwiftExport) qualifier?.invoke(type) else null
+	val convertedBaseType = qualifiedName
+		?: if (toSwift) convertToSwift(baseType, withSwiftExport, isNullable, insideFunctionType) else baseType
 
 	if (type.arguments.isEmpty()) {
 		return if (isNullable) "$convertedBaseType?" else convertedBaseType
@@ -62,7 +80,8 @@ private fun convertGenericType(type: KSType, toSwift: Boolean, withSwiftExport: 
 
 	// When we have generics, primitives inside them need wrappers (e.g., GenericData<Int> -> GenericData<KotlinInt>)
 	val generics = type.arguments.joinToString(", ") { arg ->
-		arg.type?.resolve()?.let { convertGenericType(it, toSwift, withSwiftExport, insideFunctionType = true) } ?: throw TypeResolutionError(type)
+		arg.type?.resolve()?.let { convertGenericType(it, toSwift, withSwiftExport, insideFunctionType = true, qualifier = qualifier) }
+			?: throw TypeResolutionError(type)
 	}
 
 	val result = "$convertedBaseType<$generics>"
@@ -87,7 +106,7 @@ private fun isPrimitiveType(type: String): Boolean = type in PRIMITIVE_TYPES
  * [Collections with custom types](https://github.com/kotlin-hands-on/kotlin-swift-interopedia/blob/main/docs/types/Collections%20with%20custom%20types.md)
  * [Mutable, immutable collections](https://github.com/kotlin-hands-on/kotlin-swift-interopedia/blob/main/docs/types/Mutable%2C%20immutable%20collections.md)
  */
-private fun convertCollectionType(type: KSType, baseType: String, isNullable: Boolean, withSwiftExport: Boolean): String {
+private fun convertCollectionType(type: KSType, baseType: String, isNullable: Boolean, withSwiftExport: Boolean, qualifier: SwiftTypeQualifier?): String {
 	val generics = type.arguments.map { arg ->
 		arg.type?.resolve()?.let { argType ->
 			val argBaseType = argType.declaration.simpleName.asString()
@@ -97,7 +116,7 @@ private fun convertCollectionType(type: KSType, baseType: String, isNullable: Bo
 				convertPrimitiveInCollection(argBaseType, argIsNullable, withSwiftExport)
 			} else {
 				// Inside collections, always use wrappers for nested types
-				convertGenericType(argType, true, withSwiftExport, insideFunctionType = true)
+				convertGenericType(argType, true, withSwiftExport, insideFunctionType = true, qualifier = qualifier)
 			}
 		} ?: throw TypeResolutionError(type)
 	}
@@ -336,6 +355,33 @@ internal fun extractFrameworkBaseNames(
 	return parameterPackages
 		.mapNotNull { pkg -> moduleMetadata.find { it.packageNames.any { packageName -> packageName.startsWith(pkg) } }?.frameworkBaseName }
 		.distinct()
+}
+
+private val SWIFT_RESERVED_WORDS = setOf(
+	"associatedtype", "class", "deinit", "enum", "extension", "fileprivate", "func", "import", "init", "inout", "internal", "let",
+	"open", "operator", "private", "precedencegroup", "protocol", "public", "rethrows", "static", "struct", "subscript",
+	"typealias", "var", "break", "case", "catch", "continue", "default", "defer", "do", "else", "fallthrough", "for", "guard",
+	"if", "in", "repeat", "return", "throw", "switch", "where", "while", "as", "false", "is", "nil", "self", "super", "throws",
+	"true", "try", "Any", "Self", "Type", "Protocol"
+)
+
+private fun String.escapedForSwift(): String = if (this in SWIFT_RESERVED_WORDS) "`$this`" else this
+
+/**
+ * Builds a [SwiftTypeQualifier] from the modules metadata. Swift Export only flattens the exact `rootPackage`;
+ * types living in sub-packages are nested under `ExportedKotlinPackages.<package>`.
+ * Types from modules without a known `rootPackage` keep their simple name (resolved by the generated typealiases).
+ */
+internal fun swiftTypeQualifier(modulesMetadata: List<ModuleMetadata>): SwiftTypeQualifier = qualifier@{ type ->
+	val declaration = type.declaration as? KSClassDeclaration ?: return@qualifier null
+	val pkg = declaration.packageName.asString()
+	if (pkg.isEmpty() || pkg.startsWith("kotlin")) return@qualifier null
+	val module = modulesMetadata.firstOrNull { m -> m.swiftExportEnabled && pkg in m.packageNames } ?: return@qualifier null
+	val root = module.rootPackage ?: return@qualifier null
+	if (pkg == root) return@qualifier null
+	val typePath = declaration.qualifiedName?.asString()?.removePrefix("$pkg.") ?: declaration.simpleName.asString()
+	val packagePath = pkg.split('.').joinToString(".") { it.escapedForSwift() }
+	"ExportedKotlinPackages.$packagePath.$typePath"
 }
 
 internal fun String.name(): String {
