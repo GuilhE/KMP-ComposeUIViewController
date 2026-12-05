@@ -91,7 +91,7 @@ export {
     }
 }
 ```
-Don't forget to import the plugin in [each module](https://github.com/GuilhE/KMP-ComposeUIViewController/blob/00b24949caea0bba1fab7cf2807f0005dd570544/sample-swift-export/shared-models/build.gradle.kts#L5). Check the [sample-swift-export](sample-swift-export).
+Don't forget to apply the plugin in [each module](https://github.com/GuilhE/KMP-ComposeUIViewController/blob/00b24949caea0bba1fab7cf2807f0005dd570544/sample-swift-export/shared-models/build.gradle.kts#L5) whose types are used as `@ComposeUIViewController` parameters, and to declare its own `export { swift { moduleName = "..."; rootPackage = "..." } }`, otherwise its types are left unqualified.
 
 > [!IMPORTANT]
 > When switching between modes - `embedAndSignAppleFrameworkForXcode` to `embedSwiftExportForXcode` or vice versa - it's recommended to follow this 
